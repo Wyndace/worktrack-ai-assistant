@@ -77,6 +77,25 @@ def test_search_codebase_reports_empty_query(repo: AISettings) -> None:
     assert payload["code"] == "empty_query"
 
 
+@pytest.mark.parametrize("code, expected", [(0, "ok"), (1, "ok"), (2, "error")])
+def test_linter_distinguishes_findings_from_failure(
+    repo: AISettings, monkeypatch: pytest.MonkeyPatch, code: int, expected: str
+) -> None:
+    import subprocess
+
+    def fake_run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+        assert "--no-cache" in command
+        assert "--no-fix" in command
+        assert "--" in command
+        return subprocess.CompletedProcess(
+            command, code, stdout="diagnostics", stderr=""
+        )
+
+    monkeypatch.setattr("ai.tools.code_tools.subprocess.run", fake_run)
+    payload = json.loads(run_linter(repo))
+    assert payload["status"] == expected
+
+
 def test_run_linter_reports_missing_repository(tmp_path: Path) -> None:
     settings = AISettings(_env_file=None, ai_repo_root=tmp_path / "absent")
 

@@ -177,7 +177,18 @@ def run_linter(settings: AISettings | None = None, paths: str = ".") -> str:
         return _error("outside_repo", str(error))
     if is_denied(target.relative_to(root).as_posix()):
         return _error("denied_path", "Путь запрещён политикой deny-list.")
-    command = ["ruff", "check", "--output-format", "concise", "--", str(target)]
+    if not target.exists():
+        return _error("not_found", "Указанный путь не существует.")
+    command = [
+        "ruff",
+        "check",
+        "--output-format",
+        "concise",
+        "--no-fix",
+        "--no-cache",
+        "--",
+        str(target),
+    ]
     try:
         completed = subprocess.run(
             command,
@@ -195,9 +206,19 @@ def run_linter(settings: AISettings | None = None, paths: str = ".") -> str:
             f"ruff не завершился за {settings.linter_timeout_seconds} с.",
         )
 
+    if completed.returncode not in (0, 1):
+        return _json(
+            {
+                "status": "error",
+                "code": "linter_failed",
+                "message": "Ruff завершился аварийно; результат проверки неизвестен.",
+                "returncode": completed.returncode,
+                "stderr": completed.stderr[-4000:],
+            }
+        )
     return _json(
         {
-            "status": "ok" if completed.returncode == 0 else "findings",
+            "status": "ok",
             "returncode": completed.returncode,
             "command": " ".join(command),
             "stdout": completed.stdout[-8000:],
