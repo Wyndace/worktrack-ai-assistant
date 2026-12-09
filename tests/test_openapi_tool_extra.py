@@ -30,6 +30,39 @@ def test_worktrack_schema_url_default_and_no_agent_url_argument(
     assert str(seen[0].url) == "http://127.0.0.1:8000/schema/openapi.json"
 
 
+def test_large_stream_is_rejected_before_full_read() -> None:
+    class LargeStream(httpx.SyncByteStream):
+        def __init__(self) -> None:
+            self.chunks_read = 0
+
+        def __iter__(self):
+            for _ in range(40):
+                self.chunks_read += 1
+                yield b"x" * 65536
+
+    stream = LargeStream()
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=stream))
+    result = json.loads(
+        tool.get_openapi_schema(AISettings(_env_file=None), transport=transport)
+    )
+    assert result["status"] == "error"
+    assert "размер" in result["message"]
+    assert stream.chunks_read < 40
+
+
+def test_encoded_response_is_rejected() -> None:
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200, headers={"Content-Encoding": "gzip"}, content=b"x"
+        )
+    )
+    result = json.loads(
+        tool.get_openapi_schema(AISettings(_env_file=None), transport=transport)
+    )
+    assert result["status"] == "error"
+    assert "сжатый" in result["message"]
+
+
 def test_schema_base_is_configurable_through_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -41,9 +74,12 @@ def test_schema_base_is_configurable_through_environment(
         seen.append(request)
         return httpx.Response(200, json={"paths": {}})
 
-    assert json.loads(
-        tool.get_openapi_schema(settings, transport=httpx.MockTransport(handler))
-    )["status"] == "ok"
+    assert (
+        json.loads(
+            tool.get_openapi_schema(settings, transport=httpx.MockTransport(handler))
+        )["status"]
+        == "ok"
+    )
     assert str(seen[0].url) == "http://localhost:9001/api/schema/openapi.json"
 
 

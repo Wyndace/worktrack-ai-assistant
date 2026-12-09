@@ -47,6 +47,7 @@ CONNECT_TIMEOUT_S = 5.0  # подключение; намного меньше �
 READ_TIMEOUT_S = 10.0  # ожидание ответа
 MAX_ATTEMPTS = 2  # первая попытка и один повтор: приложение могло ещё запускаться
 RETRY_PAUSE_S = 1.0  # пауза перед повтором
+MAX_SCHEMA_BYTES = 1_000_000  # предел ответа до JSON-парсинга
 MAX_SUMMARY_CHARS = 6000  # потолок сводки: у Ollama на ноутбуке контекст 4096 токенов
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")  # методы контракта результата
 
@@ -65,7 +66,35 @@ def fetch_schema(
             if attempt > 1:
                 time.sleep(RETRY_PAUSE_S)
             try:
-                response = client.get(url)
+                with client.stream(
+                    "GET", url, headers={"Accept-Encoding": "identity"}
+                ) as response:
+                    if response.status_code == 404:
+                        return None, _fail("схема не найдена: проверьте AI_BACKEND_URL")
+                    if response.status_code >= 500:
+                        error = (
+                            f"стенд ответил {response.status_code}: схема не получена"
+                        )
+                        continue
+                    if response.status_code != 200:
+                        return None, _fail(
+                            f"стенд ответил {response.status_code}: схема не получена"
+                        )
+                    encoding = response.headers.get(
+                        "content-encoding", "identity"
+                    ).lower()
+                    if encoding not in ("", "identity"):
+                        return None, _fail("сжатый ответ схемы не поддерживается")
+                    raw = bytearray()
+                    chunks = (
+                        (response.content,)
+                        if response.is_stream_consumed
+                        else response.iter_raw(chunk_size=65536)
+                    )
+                    for chunk in chunks:
+                        if len(raw) + len(chunk) > MAX_SCHEMA_BYTES:
+                            return None, _fail("схема превышает допустимый размер")
+                        raw.extend(chunk)
             except (httpx.InvalidURL, httpx.UnsupportedProtocol):
                 return None, _fail(
                     "адрес стенда в AI_BACKEND_URL неверный: нужен вид http://127.0.0.1:8000/schema"
@@ -73,25 +102,12 @@ def fetch_schema(
             except httpx.ReadTimeout:
                 error = f"стенд не ответил за {READ_TIMEOUT_S:g} с: схема не получена"
                 continue
-            except (
-                httpx.TransportError
-            ):  # отказ в подключении, таймаут подключения, обрыв
+            except httpx.TransportError:
                 error = "стенд не отвечает: схема не получена; стенд поднимает человек"
                 continue
-            if response.status_code == 404:
-                return None, _fail(
-                    "схема не найдена: проверьте AI_BACKEND_URL и настройки стенда"
-                )
-            if response.status_code >= 500:
-                error = f"стенд ответил {response.status_code}: схема не получена"
-                continue
-            if response.status_code != 200:
-                return None, _fail(
-                    f"стенд ответил {response.status_code}: схема не получена"
-                )
             try:
-                schema = response.json()
-            except (ValueError, RecursionError):
+                schema = json.loads(raw)
+            except (ValueError, UnicodeDecodeError, RecursionError):
                 return None, _fail("по адресу схемы ответ не JSON: проверьте порт")
             if not isinstance(schema, dict) or not isinstance(
                 schema.get("paths"), dict
@@ -214,9 +230,7 @@ def get_openapi_schema(
     try:
         return _ok(**summarize_schema(schema))
     except (AttributeError, TypeError, ValueError, RecursionError):
-        return _fail(
-            "схему не удалось разобрать: проверьте адрес и приложение стенда"
-        )
+        return _fail("схему не удалось разобрать: проверьте адрес и приложение стенда")
 
 
 # ---------------------------------------------------------------------------
