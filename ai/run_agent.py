@@ -10,7 +10,7 @@ from crewai import Agent, Crew, Process, Task
 
 from ai.config import AISettings
 from ai.llm_factory import get_llm
-from ai.tools import assess_work_item
+from ai.tools.crew_tools import assess_work_item
 
 DEFAULT_REQUEST = """
 Проверь постановку задачи WorkTrack и обязательно вызови assess_work_item:

@@ -6,6 +6,7 @@ import pytest
 from crewai import Agent, Crew, Process, Task
 from langchain_core.messages import AIMessage
 
+import ai.run_agent as run_agent
 from ai.gigachat_llm import GigaChatCrewLLM
 from ai.tools.crew_tools import assess_work_item
 
@@ -92,3 +93,41 @@ def test_crewai_executes_gigachat_tool_call_and_records_trace(
     trace_events = [json.loads(line) for line in trace_path.read_text().splitlines()]
     assert trace_events[0]["event"] == "tool_called"
     assert trace_events[0]["output"]["ready"] is False
+
+
+def test_original_assessment_entrypoint_uses_real_tool(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    work_item = json.dumps({"title": "Комментарии", "acceptance_criteria": []})
+    client = ScriptedGigaChat(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "assess_work_item",
+                        "args": {"work_item_json": work_item},
+                        "id": "call-1",
+                        "type": "tool_call",
+                    }
+                ],
+            ),
+            AIMessage(content="not ready"),
+        ]
+    )
+    llm = GigaChatCrewLLM(
+        credentials="not-used-by-fake",
+        model="GigaChat-2-Pro",
+        scope="GIGACHAT_API_PERS",
+        verify_ssl_certs=True,
+        client=client,
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(run_agent, "get_llm", lambda _: llm)
+
+    result, trace_path = run_agent.run("Проверь задачу")
+
+    assert "not ready" in result
+    events = [json.loads(line) for line in trace_path.read_text().splitlines()]
+    assert any(event["event"] == "tool_called" for event in events)
+    assert len(client.invocations) == 2
