@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from ai.config import AISettings
-from ai.crew_process import CrewTimeoutError, execute_crew_process
+from ai.crew_process import (
+    CrewTimeoutError,
+    CrewWorkerError,
+    _has_successful_assessment,
+    execute_crew_process,
+)
 
 
 def slow_worker(connection: Connection, request: str, settings: AISettings) -> None:
@@ -22,6 +27,36 @@ def successful_worker(
 ) -> None:
     connection.send(("ok", request))
     connection.close()
+
+
+def missing_tool_worker(
+    connection: Connection, request: str, settings: AISettings
+) -> None:
+    connection.send(("tool_missing", ""))
+    connection.close()
+
+
+def test_model_self_report_does_not_replace_observed_tool_call(tmp_path: Path) -> None:
+    trace = tmp_path / "tool.jsonl"
+    assert not _has_successful_assessment(trace)
+    trace.write_text(
+        '{"event":"tool_called","tool":"assess_work_item",'
+        '"output":{"status":"error"}}\n',
+        encoding="utf-8",
+    )
+    assert not _has_successful_assessment(trace)
+    trace.write_text(
+        '{"event":"tool_called","tool":"assess_work_item","output":{"status":"ok"}}\n',
+        encoding="utf-8",
+    )
+    assert _has_successful_assessment(trace)
+
+
+def test_missing_required_tool_produces_readable_error() -> None:
+    with pytest.raises(CrewWorkerError, match="не вызвал"):
+        execute_crew_process(
+            "task", AISettings(_env_file=None), worker=missing_tool_worker
+        )
 
 
 def test_owned_worker_is_stopped_and_reaped_at_timeout(tmp_path: Path) -> None:

@@ -5,10 +5,14 @@ this boundary an owned worker which can be terminated and reaped. The model and
 Crew are constructed in the child rather than pickling provider clients.
 """
 
+import json
 import multiprocessing
+import os
+import tempfile
 import time
 from collections.abc import Callable
 from multiprocessing.connection import Connection
+from pathlib import Path
 
 from ai.config import AISettings
 
@@ -26,8 +30,14 @@ def _crew_worker(connection: Connection, request: str, settings: AISettings) -> 
     try:
         from ai.run_crew import build_crew
 
-        raw = str(build_crew(request, settings).kickoff())
-        connection.send(("ok", raw))
+        with tempfile.TemporaryDirectory(prefix="worktrack-crew-") as temp_dir:
+            trace = Path(temp_dir) / "tool.jsonl"
+            os.environ["WORKTRACK_TRACE_FILE"] = str(trace)
+            raw = str(build_crew(request, settings).kickoff())
+            if not _has_successful_assessment(trace):
+                connection.send(("tool_missing", ""))
+                return
+            connection.send(("ok", raw))
     except Exception:
         # Avoid serializing provider exceptions, which might contain credentials.
         connection.send(
@@ -35,6 +45,27 @@ def _crew_worker(connection: Connection, request: str, settings: AISettings) -> 
         )
     finally:
         connection.close()
+
+
+def _has_successful_assessment(path: Path) -> bool:
+    """Require an observed successful assessment, not a model's self-report."""
+
+    if not path.is_file():
+        return False
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            event = json.loads(line)
+            if (
+                isinstance(event, dict)
+                and event.get("event") == "tool_called"
+                and event.get("tool") == "assess_work_item"
+                and isinstance(event.get("output"), dict)
+                and event["output"].get("status") == "ok"
+            ):
+                return True
+    except (OSError, ValueError, TypeError):
+        return False
+    return False
 
 
 def execute_crew_process(
@@ -69,6 +100,8 @@ def execute_crew_process(
             status, value = parent.recv()
         except EOFError as error:
             raise CrewWorkerError("Процесс Crew завершился без результата.") from error
+        if status == "tool_missing":
+            raise CrewWorkerError("Crew не вызвал обязательный инструмент оценки.")
         if status != "ok" or not isinstance(value, str):
             raise CrewWorkerError("Ошибка выполнения Crew; проверьте настройки модели.")
         return value
