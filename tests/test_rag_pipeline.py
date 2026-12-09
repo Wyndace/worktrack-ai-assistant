@@ -139,6 +139,24 @@ def test_failed_upsert_never_calls_delete(repo: AISettings) -> None:
         build_index(repo, embedder=DeterministicEmbedder(), client=FakeClient())
 
 
+def test_search_reports_unavailable_embedding_without_traceback(
+    repo: AISettings,
+) -> None:
+    class BrokenEmbedder:
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            raise RuntimeError("sensitive details")
+
+    class Collection:
+        def query(self, **kwargs: object) -> object:
+            raise AssertionError("query must not run after embedding fails")
+
+    raw = search_docs(
+        "question", repo, embedder=BrokenEmbedder(), collection=Collection()
+    )
+    assert json.loads(raw)["code"] == "search_unavailable"
+    assert "sensitive details" not in raw
+
+
 def test_build_index_uses_ephemeral_client_without_persisting(
     repo: AISettings, tmp_path: Path
 ) -> None:

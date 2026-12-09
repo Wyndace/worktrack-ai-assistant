@@ -224,10 +224,21 @@ def search_docs(
     embedder = embedder or OllamaEmbedder(
         settings.ollama_embedding_model, settings.ollama_base_url
     )
-    result = collection.query(
-        query_embeddings=embedder.embed([query]),
-        n_results=settings.rag_top_k,
-    )
+    try:
+        result = collection.query(
+            query_embeddings=embedder.embed([query]),
+            n_results=settings.rag_top_k,
+        )
+    except Exception:
+        # Do not expose provider exception details, which may contain local data.
+        return json.dumps(
+            {
+                "status": "error",
+                "code": "search_unavailable",
+                "message": "Поиск недоступен.",
+            },
+            ensure_ascii=False,
+        )
     documents = (result.get("documents") or [[]])[0]
     metadatas = (result.get("metadatas") or [[]])[0]
     distances = (result.get("distances") or [[]])[0]
