@@ -8,6 +8,7 @@ dependencies = [
     "chromadb>=1.0,<2",
     "crewai==1.15.22",
     "granian>=2.6.0",
+    "httpx>=0.28.1",
     "langchain-gigachat>=0.4.0",
     "litestar>=2.18.0",
     "pydantic-settings==2.15.0",
