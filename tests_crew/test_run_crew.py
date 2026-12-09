@@ -56,7 +56,9 @@ def test_run_crew_returns_valid_contract(
     settings: AISettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = FakeCrew(VALID_JSON)
-    monkeypatch.setattr(run_crew_module, "build_crew", lambda *a, **k: fake)
+    monkeypatch.setattr(
+        run_crew_module, "execute_crew_process", lambda *a, **k: fake.kickoff()
+    )
 
     result = run_crew("проверь задачу", settings)
 
@@ -70,7 +72,7 @@ def test_run_crew_wraps_contract_violation(
     settings: AISettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        run_crew_module, "build_crew", lambda *a, **k: FakeCrew("просто текст")
+        run_crew_module, "execute_crew_process", lambda *a, **k: "просто текст"
     )
 
     result = run_crew("проверь задачу", settings)
@@ -83,15 +85,9 @@ def test_run_crew_wraps_contract_violation(
 def test_run_crew_times_out_with_readable_error(
     settings: AISettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class SlowCrew:
-        def kickoff(self) -> str:
-            import time
+    def timeout(*args: object, **kwargs: object) -> str:
+        raise CrewTimeoutError("Crew не завершился")
 
-            time.sleep(3)
-            return VALID_JSON
-
-    fast_settings = settings.model_copy(update={"crew_timeout_seconds": 1})
-    monkeypatch.setattr(run_crew_module, "build_crew", lambda *a, **k: SlowCrew())
-
+    monkeypatch.setattr(run_crew_module, "execute_crew_process", timeout)
     with pytest.raises(CrewTimeoutError, match="не завершился"):
-        run_crew("проверь задачу", fast_settings)
+        run_crew("проверь задачу", settings)

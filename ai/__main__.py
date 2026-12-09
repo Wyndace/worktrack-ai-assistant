@@ -40,9 +40,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Trace: {trace_path}")
         return 0
 
+    from ai.crew_process import CrewTimeoutError, CrewWorkerError
     from ai.run_crew import DEFAULT_REQUEST, run_crew
 
-    crew_run = run_crew(args.request or DEFAULT_REQUEST)
+    try:
+        crew_run = run_crew(args.request or DEFAULT_REQUEST)
+    except (CrewTimeoutError, CrewWorkerError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
     print(json.dumps(crew_run.result.model_dump(), ensure_ascii=False, indent=2))
     if crew_run.contract_error:
         print(f"Contract error: {crew_run.contract_error}", file=sys.stderr)

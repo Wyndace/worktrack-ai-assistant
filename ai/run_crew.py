@@ -2,8 +2,6 @@
 
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,6 +11,8 @@ from crewai import Agent, Crew, Process, Task
 
 from ai.config import AISettings
 from ai.contract import ContractError, CrewResult, fallback_result, parse_crew_result
+from ai.crew_process import CrewTimeoutError as CrewTimeoutError
+from ai.crew_process import execute_crew_process
 from ai.llm_factory import get_llm
 from ai.tools.crew_tools import build_tools
 
@@ -63,10 +63,6 @@ CONTRACT_INSTRUCTION = """
   "sources": ["путь или идентификатор доказательства"]
 }
 """.strip()
-
-
-class CrewTimeoutError(RuntimeError):
-    """Raised when the Crew exceeds the configured execution budget."""
 
 
 @dataclass(frozen=True)
@@ -166,7 +162,8 @@ def run_crew(
     """Run the Crew with a hard timeout and validate the structured result."""
 
     settings = settings or AISettings()
-    crew = build_crew(request, settings, llm=llm, tools=tools)
+    if llm is not None or tools is not None:
+        raise ValueError("Для подставных LLM/Tools используйте build_crew() напрямую.")
     trace_path = _trace_path(settings.llm_provider)
     _write_event(
         trace_path,
@@ -178,15 +175,7 @@ def run_crew(
         },
     )
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(crew.kickoff)
-        try:
-            raw = str(future.result(timeout=settings.crew_timeout_seconds))
-        except FutureTimeout as error:
-            raise CrewTimeoutError(
-                f"Crew не завершился за {settings.crew_timeout_seconds} с. "
-                "Уменьшите задачу или увеличьте AI_CREW_TIMEOUT_SECONDS."
-            ) from error
+    raw = execute_crew_process(request, settings)
 
     contract_error: str | None = None
     try:
