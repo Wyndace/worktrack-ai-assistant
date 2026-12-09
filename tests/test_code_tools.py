@@ -86,6 +86,20 @@ def test_run_linter_reports_missing_repository(tmp_path: Path) -> None:
     assert payload["code"] == "repo_unavailable"
 
 
+def test_tools_skip_environment_directories_and_symlink_targets(
+    repo: AISettings, tmp_path: Path
+) -> None:
+    root = repo.ai_repo_root
+    (root / ".venv").mkdir()
+    (root / ".venv" / "hidden.py").write_text("private-test-marker", encoding="utf-8")
+    (root / "src" / "alias.py").symlink_to(root / ".env")
+    (root / "src" / "outside.py").symlink_to(tmp_path.parent / "outside.py")
+
+    assert json.loads(read_file("src/alias.py", repo))["status"] == "error"
+    assert json.loads(search_codebase("private-test-marker", repo))["matches"] == []
+    assert json.loads(run_linter(repo, paths="../"))["status"] == "error"
+
+
 def test_deny_list_covers_env_and_keys() -> None:
     assert is_denied(".env")
     assert is_denied("deploy/.env.production")

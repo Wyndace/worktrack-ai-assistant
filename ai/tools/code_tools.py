@@ -6,6 +6,7 @@ action instead of crashing the Crew.
 """
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -33,7 +34,9 @@ DENY_PATTERNS = (
     re.compile(r"(^|/)id_(rsa|ed25519)"),
     re.compile(r"\.(pem|key|p12|pfx)$"),
     re.compile(r"(^|/)secrets?/"),
-    re.compile(r"(^|/)\.git/"),
+    re.compile(
+        r"(^|/)(\.git|\.venv|venv|__pycache__|\.pytest_cache|\.ruff_cache|node_modules)(/|$)"
+    ),
 )
 
 
@@ -62,6 +65,25 @@ def resolve_repo_path(relative_path: str, settings: AISettings | None = None) ->
     return candidate
 
 
+def iter_repo_files(root: Path):
+    """Walk only permitted directories and never follow filesystem links."""
+
+    for directory, names, files in os.walk(root, followlinks=False):
+        base = Path(directory)
+        names[:] = [
+            name
+            for name in sorted(names)
+            if not (base / name).is_symlink()
+            and not is_denied((base / name).relative_to(root).as_posix())
+        ]
+        for name in sorted(files):
+            path = base / name
+            if not path.is_symlink() and not is_denied(
+                path.relative_to(root).as_posix()
+            ):
+                yield path
+
+
 def read_file(relative_path: str, settings: AISettings | None = None) -> str:
     """Read one text file from the backend repository."""
 
@@ -78,6 +100,9 @@ def read_file(relative_path: str, settings: AISettings | None = None) -> str:
     except ValueError as error:
         return _error("outside_repo", str(error))
 
+    root = settings.ai_repo_root.expanduser().resolve()
+    if is_denied(path.relative_to(root).as_posix()):
+        return _error("denied_path", "Целевой файл запрещён политикой deny-list.")
     if not path.is_file():
         return _error("not_found", f"Файл {normalized} не найден.")
     if path.stat().st_size > settings.tool_max_file_bytes:
@@ -114,7 +139,7 @@ def search_codebase(query: str, settings: AISettings | None = None) -> str:
         return _error("repo_unavailable", f"AI_REPO_ROOT {root} недоступен.")
 
     matches: list[dict[str, Any]] = []
-    for path in sorted(root.rglob("*")):
+    for path in iter_repo_files(root):
         if len(matches) >= settings.tool_max_results:
             break
         if not path.is_file():
@@ -146,7 +171,13 @@ def run_linter(settings: AISettings | None = None, paths: str = ".") -> str:
     root = settings.ai_repo_root.expanduser().resolve()
     if not root.is_dir():
         return _error("repo_unavailable", f"AI_REPO_ROOT {root} недоступен.")
-    command = ["ruff", "check", "--output-format", "concise", paths]
+    try:
+        target = resolve_repo_path(paths, settings)
+    except ValueError as error:
+        return _error("outside_repo", str(error))
+    if is_denied(target.relative_to(root).as_posix()):
+        return _error("denied_path", "Путь запрещён политикой deny-list.")
+    command = ["ruff", "check", "--output-format", "concise", "--", str(target)]
     try:
         completed = subprocess.run(
             command,

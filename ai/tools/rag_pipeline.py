@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from ai.config import AISettings
-from ai.tools.code_tools import TEXT_SUFFIXES, is_denied
+from ai.tools.code_tools import TEXT_SUFFIXES, is_denied, iter_repo_files
 
 SECRET_PATTERNS = (
     re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}"),
@@ -125,7 +125,7 @@ def collect_chunks(
         raise FileNotFoundError(f"AI_REPO_ROOT {base} недоступен")
 
     chunks: list[dict[str, Any]] = []
-    for path in sorted(base.rglob("*")):
+    for path in iter_repo_files(base):
         if not path.is_file():
             continue
         relative = path.relative_to(base).as_posix()

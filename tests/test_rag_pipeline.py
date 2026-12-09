@@ -51,6 +51,16 @@ def test_contains_secret_detects_tokens_and_keys() -> None:
     assert not contains_secret("обычный текст документации")
 
 
+def test_collect_chunks_skips_environment_and_symlinks(repo: AISettings) -> None:
+    root = repo.ai_repo_root
+    (root / ".venv").mkdir()
+    (root / ".venv" / "hidden.py").write_text("private-test-marker", encoding="utf-8")
+    (root / "docs" / "linked.md").symlink_to(root / ".env")
+    chunks = collect_chunks(repo)
+    assert all("private-test-marker" not in chunk["text"] for chunk in chunks)
+    assert all(chunk["source"] != "docs/linked.md" for chunk in chunks)
+
+
 def test_collect_chunks_skips_deny_list_and_secrets(repo: AISettings) -> None:
     chunks = collect_chunks(repo)
 
@@ -108,6 +118,25 @@ def test_failed_embedding_does_not_remove_existing_rows(repo: AISettings) -> Non
     with pytest.raises(RuntimeError, match="synthetic failure"):
         build_index(repo, embedder=BrokenEmbedder(), client=client)
     assert set(collection.get(include=[])["ids"]) == before
+
+
+def test_failed_upsert_never_calls_delete(repo: AISettings) -> None:
+    class FailingCollection:
+        def upsert(self, **kwargs: object) -> None:
+            raise RuntimeError("synthetic upsert failure")
+
+        def get(self, **kwargs: object) -> None:
+            raise AssertionError("must not inspect or delete after failed upsert")
+
+        def delete(self, **kwargs: object) -> None:
+            raise AssertionError("must not delete after failed upsert")
+
+    class FakeClient:
+        def get_or_create_collection(self, **kwargs: object) -> FailingCollection:
+            return FailingCollection()
+
+    with pytest.raises(RuntimeError, match="synthetic upsert failure"):
+        build_index(repo, embedder=DeterministicEmbedder(), client=FakeClient())
 
 
 def test_build_index_uses_ephemeral_client_without_persisting(
