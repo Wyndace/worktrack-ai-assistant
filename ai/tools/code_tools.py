@@ -66,7 +66,9 @@ def read_file(relative_path: str, settings: AISettings | None = None) -> str:
     """Read one text file from the backend repository."""
 
     settings = settings or AISettings()
-    normalized = relative_path.strip().lstrip("./")
+    normalized = relative_path.strip()
+    while normalized.startswith("./"):
+        normalized = normalized[2:]
     if not normalized:
         return _error("empty_path", "Укажите путь к файлу относительно AI_REPO_ROOT.")
     if is_denied(normalized):
@@ -91,7 +93,7 @@ def read_file(relative_path: str, settings: AISettings | None = None) -> str:
         {
             "status": "ok",
             "path": normalized,
-            "lines": content.count("\n") + 1,
+            "lines": len(content.splitlines()),
             "content": content,
         }
     )
