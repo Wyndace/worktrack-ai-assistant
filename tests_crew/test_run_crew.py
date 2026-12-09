@@ -6,7 +6,8 @@ import pytest
 
 import ai.run_crew as run_crew_module
 from ai.config import AISettings
-from ai.run_crew import CrewTimeoutError, run_crew
+from ai.run_crew import CrewTimeoutError, build_crew, run_crew
+from ai.tools.crew_tools import build_tools
 
 VALID_JSON = (
     '{"verdict": "ready", "score": 90, "summary": "Постановка полная",'
@@ -29,6 +30,26 @@ class FakeCrew:
 def settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AISettings:
     monkeypatch.chdir(tmp_path)
     return AISettings(_env_file=None, crew_timeout_seconds=30)
+
+
+def test_schema_tool_is_attached_to_the_actual_crew(settings: AISettings) -> None:
+    from ai.gigachat_llm import GigaChatCrewLLM
+
+    llm = GigaChatCrewLLM(
+        credentials="not-used-by-fake",
+        model="GigaChat-2-Pro",
+        scope="GIGACHAT_API_PERS",
+        verify_ssl_certs=True,
+        client=object(),
+    )
+    tools = build_tools(settings)
+    crew = build_crew("Проверь API", settings, llm=llm, tools=tools)
+
+    schema_tool = next(
+        tool for tool in crew.agents[0].tools if tool.name == "get_openapi_schema"
+    )
+    assert schema_tool.args_schema.model_fields == {}
+    assert schema_tool not in crew.agents[1].tools
 
 
 def test_run_crew_returns_valid_contract(

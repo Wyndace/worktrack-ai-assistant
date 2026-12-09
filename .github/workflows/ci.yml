@@ -19,7 +19,7 @@ jobs:
       - run: uv sync --all-groups --frozen
       - run: uv run ruff check .
       - name: tests/
-        run: uv run pytest tests -q --cov=ai --cov-report=term
+        run: uv run pytest tests tests_course -q --cov=ai --cov-report=term
 
   crew-tests:
     name: tests_crew (fake LLM)

@@ -78,6 +78,7 @@ Crew из двух агентов, паттерн **sequential** (ADR 004):
 | `search_codebase` | поиск подстроки по коду и документации | нет совпадений — пустой список |
 | `run_linter` | `ruff check` в бэкенде с таймаутом | нет ruff, таймаут |
 | `search_docs` | семантический поиск по документации (RAG, ChromaDB) | индекс недоступен |
+| `get_openapi_schema` | сводка OpenAPI учебного стенда: только GET `/openapi.json`, без описаний | ошибки подключения и 5xx повторяются один раз; остальные возвращаются без повтора |
 
 Бэкенд только читается. Изменения в него попадают исключительно Pull Request'ом
 человека; помощник не пишет в репозиторий бэкенда.
@@ -119,6 +120,7 @@ uv run python -m ai rag "как устроен health-check"
 | `GIGACHAT_CREDENTIALS`, `GIGACHAT_MODEL`, `GIGACHAT_SCOPE` | облачный провайдер |
 | `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL` | локальный провайдер и эмбеддинги |
 | `AI_REPO_ROOT` | путь к репозиторию бэкенда WorkTrack |
+| `AI_BACKEND_URL` | адрес учебного HTTP-стенда со схемой по `/openapi.json` |
 | `AI_LLM_MAX_RETRIES`, `AI_LLM_TIMEOUT_SECONDS` | повторы и таймаут вызова модели |
 | `AI_AGENT_MAX_ITER`, `AI_CREW_TIMEOUT_SECONDS` | границы выполнения Crew |
 | `AI_RAG_INDEX_PATH`, `AI_RAG_TOP_K` | индекс и размер выборки RAG |
@@ -131,7 +133,7 @@ uv run python -m ai rag "как устроен health-check"
 
 ```bash
 uv run ruff check .
-uv run pytest tests        # быстрые тесты: без CrewAI, Ollama и сети
+uv run pytest tests tests_course  # быстрые тесты и обязательные тесты курса
 uv run pytest tests_crew   # Crew и Tools настоящие, LLM фальшивая
 ```
 

@@ -129,6 +129,8 @@ def build_crew(
             f"Проверь постановку WorkTrack.\n\n{request}\n\n"
             "Обязательно вызови assess_work_item и, если задача ссылается на код "
             "или документацию, используй search_docs/search_codebase/read_file. "
+            "Для вопросов об API сначала вызови get_openapi_schema; если схема "
+            "недоступна, сообщи об этом и не выдумывай методы или пути. "
             f"\n\n{CONTRACT_INSTRUCTION}"
         ),
         expected_output="JSON-объект результата проверки постановки.",

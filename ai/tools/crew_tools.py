@@ -7,6 +7,7 @@ from ai.tools.assess_work_item import assess_work_item as _assess_work_item
 from ai.tools.code_tools import read_file as _read_file
 from ai.tools.code_tools import run_linter as _run_linter
 from ai.tools.code_tools import search_codebase as _search_codebase
+from ai.tools.openapi_client import crewai_tools as openapi_tools
 from ai.tools.rag_pipeline import search_docs as _search_docs
 
 
@@ -59,11 +60,11 @@ def build_tools(settings: AISettings | None = None) -> list[object]:
     requires no code change.
     """
 
-    del settings
     return [
         assess_work_item,
         read_file,
         search_codebase,
         run_linter,
         search_docs,
+        *openapi_tools(settings),
     ]

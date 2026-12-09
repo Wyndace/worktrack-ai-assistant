@@ -39,6 +39,7 @@ class AISettings(BaseSettings):
 
     # Tools that read the backend repository (never write to it).
     ai_repo_root: Path = Path("../worktrack")
+    ai_backend_url: str = "http://127.0.0.1:8000"
     tool_max_file_bytes: int = Field(default=200_000, ge=1_000)
     tool_max_results: int = Field(default=20, ge=1, le=100)
     linter_timeout_seconds: int = Field(default=60, ge=5, le=300)
