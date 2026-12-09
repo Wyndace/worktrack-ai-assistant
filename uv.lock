@@ -2997,6 +2997,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "crewai" },
     { name = "granian" },
+    { name = "httpx" },
     { name = "langchain-gigachat" },
     { name = "litestar" },
     { name = "pydantic-settings" },
@@ -3004,7 +3005,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "httpx" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -3013,6 +3013,7 @@ dev = [
 requires-dist = [
     { name = "crewai", specifier = "==1.15.22" },
     { name = "granian", specifier = ">=2.6.0" },
+    { name = "httpx", specifier = ">=0.28.1" },
     { name = "langchain-gigachat", specifier = ">=0.4.0" },
     { name = "litestar", specifier = ">=2.18.0" },
     { name = "pydantic-settings", specifier = "==2.15.0" },
@@ -3020,7 +3021,6 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
     { name = "pytest", specifier = ">=8.4.2" },
     { name = "ruff", specifier = ">=0.13.2" },
 ]
