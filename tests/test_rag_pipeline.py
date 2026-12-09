@@ -37,8 +37,8 @@ def repo(tmp_path: Path) -> AISettings:
 def test_chunk_text_splits_with_overlap() -> None:
     chunks = chunk_text("a" * 10, size=4, overlap=2)
 
-    assert chunks == ["aaaa", "aaaa", "aaaa", "aaaa", "aa"]
-    assert all(len(chunk) <= 4 for chunk in chunks)
+    assert chunks == ["aaaa", "aaaa", "aaaa", "aaaa"]
+    assert all(len(chunk) == 4 for chunk in chunks)
 
 
 def test_chunk_text_skips_blank_documents() -> None:
