@@ -27,8 +27,9 @@ jobs:
       - run: uv run --no-sync ruff check .
       - name: Fast checks with network guard
         run: >-
-          sudo -E unshare --net --setgid "$(id -g)" --setuid "$(id -u)" --
-          "$(command -v uv)" run --no-sync pytest -p pytest_socket -q
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" --
+          env HOME="$HOME" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OTEL_SDK_DISABLED=true
+          "$PWD/.venv/bin/python" -m pytest -p pytest_socket -q
           tests/test_config.py tests_ci --disable-socket --allow-unix-socket
 
   crew-tests:
@@ -44,8 +45,9 @@ jobs:
       - run: uv sync --all-groups --frozen
       - name: Tests and coverage with network guard
         run: >-
-          sudo -E unshare --net --setgid "$(id -g)" --setuid "$(id -u)" --
-          "$(command -v uv)" run --no-sync pytest -p pytest_socket -p pytest_cov -q tests
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" --
+          env HOME="$HOME" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OTEL_SDK_DISABLED=true
+          "$PWD/.venv/bin/python" -m pytest -p pytest_socket -p pytest_cov -q tests
           tests_ci/test_socket_guard.py::test_subprocess_uses_separate_network_namespace
           --ignore=tests/test_config.py --disable-socket --allow-unix-socket
           --cov=ai --cov-report=term-missing --cov-report=xml --cov-fail-under=40
