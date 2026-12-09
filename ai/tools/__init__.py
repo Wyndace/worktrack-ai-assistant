@@ -17,8 +17,20 @@ class _ToolsModule(ModuleType):
 
     def __getattribute__(self, name: str):
         if name == "assess_work_item":
-            return import_module("ai.tools.assess_work_item").assess_work_item
+            try:
+                value = super().__getattribute__(name)
+            except AttributeError:
+                value = import_module("ai.tools.assess_work_item")
+            if (
+                isinstance(value, ModuleType)
+                and value.__name__ == "ai.tools.assess_work_item"
+            ):
+                return value.assess_work_item
+            return value
         return super().__getattribute__(name)
+
+    def __dir__(self):
+        return sorted(set(super().__dir__()) | {"assess_work_item"})
 
 
 sys.modules[__name__].__class__ = _ToolsModule
