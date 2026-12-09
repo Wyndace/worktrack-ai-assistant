@@ -1,5 +1,6 @@
 """Typed configuration for the assistant's LLM providers."""
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
@@ -25,6 +26,13 @@ class AISettings(BaseSettings):
 
     ollama_model: str = "qwen2.5-coder:7b"
     ollama_base_url: str = "http://localhost:11434"
+
+    ai_repo_root: Path = Path("../worktrack")
+    ai_deny_globs: str = (
+        ".env*,.git,.venv,venv,*.pem,*.key,*.p12,*.pfx,id_rsa*,id_ed25519*,secrets"
+    )
+    ai_exclude_dirs: str = "__pycache__,.pytest_cache,.ruff_cache,node_modules"
+    ai_tool_timeout_s: int = 30
 
     app_host: str = "127.0.0.1"
     app_port: int = 8000
