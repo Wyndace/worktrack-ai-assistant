@@ -179,16 +179,39 @@ def build_index(
 
     chunks = collect_chunks(settings, root=root)
     ids = [chunk["id"] for chunk in chunks]
-    if chunks:
+    stored = collection.get(include=["metadatas"])
+    previous = dict(zip(stored["ids"], stored["metadatas"], strict=True))
+    embedder_id = (
+        f"{type(embedder).__module__}.{type(embedder).__qualname__}:"
+        f"{getattr(embedder, 'model', '')}:{getattr(embedder, 'dimensions', '')}"
+    )
+    for chunk in chunks:
+        chunk["content_sha256"] = hashlib.sha256(
+            chunk["text"].encode("utf-8")
+        ).hexdigest()
+    changed = [
+        chunk
+        for chunk in chunks
+        if (previous.get(chunk["id"]) or {}).get("content_sha256")
+        != chunk["content_sha256"]
+        or (previous.get(chunk["id"]) or {}).get("embedder_id") != embedder_id
+    ]
+    if changed:
         collection.upsert(
-            ids=ids,
-            documents=[chunk["text"] for chunk in chunks],
-            embeddings=embedder.embed([chunk["text"] for chunk in chunks]),
+            ids=[chunk["id"] for chunk in changed],
+            documents=[chunk["text"] for chunk in changed],
+            embeddings=embedder.embed([chunk["text"] for chunk in changed]),
             metadatas=[
-                {"source": chunk["source"], "chunk": chunk["chunk"]} for chunk in chunks
+                {
+                    "source": chunk["source"],
+                    "chunk": chunk["chunk"],
+                    "content_sha256": chunk["content_sha256"],
+                    "embedder_id": embedder_id,
+                }
+                for chunk in changed
             ],
         )
-    stale_ids = sorted(set(collection.get(include=[])["ids"]) - set(ids))
+    stale_ids = sorted(set(stored["ids"]) - set(ids))
     if stale_ids:
         collection.delete(ids=stale_ids)
     return collection

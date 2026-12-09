@@ -125,8 +125,8 @@ def test_failed_upsert_never_calls_delete(repo: AISettings) -> None:
         def upsert(self, **kwargs: object) -> None:
             raise RuntimeError("synthetic upsert failure")
 
-        def get(self, **kwargs: object) -> None:
-            raise AssertionError("must not inspect or delete after failed upsert")
+        def get(self, **kwargs: object) -> dict[str, list]:
+            return {"ids": [], "metadatas": []}
 
         def delete(self, **kwargs: object) -> None:
             raise AssertionError("must not delete after failed upsert")
@@ -155,6 +155,29 @@ def test_search_reports_unavailable_embedding_without_traceback(
     )
     assert json.loads(raw)["code"] == "search_unavailable"
     assert "sensitive details" not in raw
+
+
+def test_rebuild_embeds_only_changed_chunks(repo: AISettings) -> None:
+    import chromadb
+
+    class CountingEmbedder(DeterministicEmbedder):
+        def __init__(self) -> None:
+            super().__init__()
+            self.batch_sizes: list[int] = []
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            self.batch_sizes.append(len(texts))
+            return super().embed(texts)
+
+    client = chromadb.EphemeralClient()
+    embedder = CountingEmbedder()
+    build_index(repo, embedder=embedder, client=client)
+    first = embedder.batch_sizes[-1]
+    build_index(repo, embedder=embedder, client=client)
+    assert embedder.batch_sizes == [first]
+    (repo.ai_repo_root / "README.md").write_text("# Changed", encoding="utf-8")
+    build_index(repo, embedder=embedder, client=client)
+    assert embedder.batch_sizes[-1] == 1
 
 
 def test_build_index_uses_ephemeral_client_without_persisting(
