@@ -5,8 +5,10 @@ description = "CrewAI assistant for checking WorkTrack task readiness"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+    "chromadb>=1.0,<2",
     "crewai==1.15.22",
     "granian>=2.6.0",
+    "httpx>=0.28.1",
     "langchain-gigachat>=0.4.0",
     "litestar>=2.18.0",
     "pydantic-settings==2.15.0",
@@ -16,6 +18,7 @@ dependencies = [
 dev = [
     "httpx>=0.28.1",
     "pytest>=8.4.2",
+    "pytest-socket>=0.8.1",
     "ruff>=0.13.2",
 ]
 
