@@ -5,6 +5,8 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+.coverage
+coverage.xml
 ai/traces/*.log
 ai/traces/*.jsonl
 !ai/traces/.gitkeep

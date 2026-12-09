@@ -5,9 +5,18 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+env:
+  PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+  OTEL_SDK_DISABLED: "true"
+
 jobs:
-  checks:
+  fast-tests:
+    name: fast tests (no LLM)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v7
@@ -15,6 +24,38 @@ jobs:
           python-version: "3.12"
           enable-cache: true
       - run: uv sync --all-groups --frozen
-      - run: uv run ruff check .
-      - run: uv run pytest
+      - run: uv run --no-sync ruff check .
+      - name: Fast checks with network guard
+        run: >-
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" --
+          env HOME="$HOME" PARENT_NETNS="$(readlink /proc/self/ns/net)"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OTEL_SDK_DISABLED=true
+          "$PWD/.venv/bin/python" -m pytest -p pytest_socket -q
+          tests/test_config.py tests_ci --disable-socket --allow-unix-socket
 
+  crew-tests:
+    name: integration tests (fake LLM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --all-groups --frozen
+      - name: Tests and coverage with network guard
+        run: >-
+          sudo unshare --net --setgid "$(id -g)" --setuid "$(id -u)" --
+          env HOME="$HOME" PARENT_NETNS="$(readlink /proc/self/ns/net)"
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 OTEL_SDK_DISABLED=true
+          "$PWD/.venv/bin/python" -m pytest -p pytest_socket -p pytest_cov -q tests
+          tests_ci/test_socket_guard.py::test_subprocess_uses_separate_network_namespace
+          --ignore=tests/test_config.py --disable-socket --allow-unix-socket
+          --cov=ai --cov-report=term-missing --cov-report=xml --cov-fail-under=40
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-coverage
+          path: coverage.xml
+          if-no-files-found: error
