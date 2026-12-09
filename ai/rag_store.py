@@ -13,7 +13,13 @@ from typing import Any, Protocol
 
 
 class Embedder(Protocol):
+    dimensions: int
+
     def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
+class IndexUpdateError(RuntimeError):
+    """The index may contain mixed old and new chunks after an update failure."""
 
 
 @dataclass(frozen=True)
@@ -29,11 +35,13 @@ class Chunk:
 
 
 def _vectors(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    dimension = embedder.dimensions
+    if not isinstance(dimension, int) or isinstance(dimension, bool) or dimension < 1:
+        raise ValueError("embedding dimensions must be a positive integer")
     vectors = embedder.embed(texts)
     if len(vectors) != len(texts):
         raise ValueError("embedding count does not match document count")
-    dimension = len(vectors[0]) if vectors else 0
-    if not dimension or any(
+    if any(
         len(vector) != dimension
         or not all(math.isfinite(x) for x in vector)
         or not any(x != 0 for x in vector)
@@ -73,26 +81,38 @@ def update_index(
         for c in chunks
         if (previous.get(c.id) or {}).get("content_sha256") != digests[c.id]
         or (previous.get(c.id) or {}).get("embedder_id") != embedder_id
+        or (previous.get(c.id) or {}).get("dimensions") != embedder.dimensions
     ]
     if changed:
         embeddings = _vectors(embedder, [c.text for c in changed])
-        collection.upsert(
-            ids=[c.id for c in changed],
-            documents=[c.text for c in changed],
-            embeddings=embeddings,
-            metadatas=[
-                {
-                    "source": c.source,
-                    "chunk": c.number,
-                    "content_sha256": digests[c.id],
-                    "embedder_id": embedder_id,
-                }
-                for c in changed
-            ],
-        )
+        try:
+            collection.upsert(
+                ids=[c.id for c in changed],
+                documents=[c.text for c in changed],
+                embeddings=embeddings,
+                metadatas=[
+                    {
+                        "source": c.source,
+                        "chunk": c.number,
+                        "content_sha256": digests[c.id],
+                        "embedder_id": embedder_id,
+                        "dimensions": embedder.dimensions,
+                    }
+                    for c in changed
+                ],
+            )
+        except Exception as exc:
+            raise IndexUpdateError(
+                "upsert failed; retry a complete verified snapshot"
+            ) from exc
     stale = sorted(set(stored["ids"]) - set(ids))
     if stale:
-        collection.delete(ids=stale)
+        try:
+            collection.delete(ids=stale)
+        except Exception as exc:
+            raise IndexUpdateError(
+                "deletion failed after update; retry a complete verified snapshot"
+            ) from exc
     return {"total": len(chunks), "updated": len(changed), "deleted": len(stale)}
 
 
@@ -125,7 +145,12 @@ def search_index(
     distances = result["distances"][0]
     if len(documents) != len(metadata) or len(documents) != len(distances):
         raise ValueError("inconsistent vector store response")
-    if any(not m or m.get("embedder_id") != embedder_id for m in metadata):
+    if any(
+        not m
+        or m.get("embedder_id") != embedder_id
+        or m.get("dimensions") != embedder.dimensions
+        for m in metadata
+    ):
         raise ValueError("embedding identity differs from indexed documents")
     return [
         {"source": m["source"], "chunk": m["chunk"], "text": text, "distance": distance}

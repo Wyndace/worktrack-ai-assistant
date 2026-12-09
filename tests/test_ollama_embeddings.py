@@ -20,7 +20,7 @@ def test_ollama_adapter_uses_mock_http_and_retries_transient_status():
         return httpx.Response(200, json={"embedding": [1.0, 0.5]})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        embedder = OllamaEmbedder("nomic-embed-text", client=client)
+        embedder = OllamaEmbedder("nomic-embed-text", dimensions=2, client=client)
         assert embedder.embed(["allowed text"]) == [[1.0, 0.5]]
     assert len(seen) == 2
     assert seen[-1] == {"model": "nomic-embed-text", "prompt": "allowed text"}
@@ -37,7 +37,7 @@ def test_no_retry_for_bad_request_or_invalid_vector():
         httpx.Client(transport=httpx.MockTransport(bad_status)) as client,
         pytest.raises(EmbeddingUnavailableError, match="invalid embedding response"),
     ):
-        OllamaEmbedder("model", client=client).embed(["text"])
+        OllamaEmbedder("model", dimensions=2, client=client).embed(["text"])
     assert len(calls) == 1
     with (
         httpx.Client(
@@ -47,7 +47,7 @@ def test_no_retry_for_bad_request_or_invalid_vector():
         ) as client,
         pytest.raises(EmbeddingUnavailableError),
     ):
-        OllamaEmbedder("model", client=client).embed(["text"])
+        OllamaEmbedder("model", dimensions=2, client=client).embed(["text"])
 
 
 def test_timeout_stops_after_configured_attempts():
@@ -61,7 +61,7 @@ def test_timeout_stops_after_configured_attempts():
         httpx.Client(transport=httpx.MockTransport(handler)) as client,
         pytest.raises(EmbeddingUnavailableError, match="unavailable"),
     ):
-        OllamaEmbedder("model", attempts=2, client=client).embed(["text"])
+        OllamaEmbedder("model", dimensions=2, attempts=2, client=client).embed(["text"])
     assert len(calls) == 2
 
 
@@ -70,10 +70,10 @@ def test_rejects_mismatched_dimensions_and_oversized_input():
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(200, json={"embedding": [1.0] * len(calls)})
+        return httpx.Response(200, json={"embedding": [1.0] * (len(calls) + 1)})
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        embedder = OllamaEmbedder("model", client=client)
+        embedder = OllamaEmbedder("model", dimensions=2, client=client)
         with pytest.raises(EmbeddingUnavailableError, match="dimensions"):
             embedder.embed(["one", "two"])
         with pytest.raises(ValueError):

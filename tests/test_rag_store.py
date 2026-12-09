@@ -5,12 +5,14 @@ from uuid import uuid4
 import chromadb
 import pytest
 
-from ai.rag_store import Chunk, search_index, update_index
+from ai.rag_store import Chunk, IndexUpdateError, search_index, update_index
 
 pytestmark = pytest.mark.disable_socket
 
 
 class FakeEmbedder:
+    dimensions = 2
+
     def __init__(self):
         self.calls = []
 
@@ -75,6 +77,33 @@ def test_search_provides_sources_and_threshold(collection):
         search_index(collection, embedder, "docker", embedder_id="v2")
 
 
+def test_failed_delete_is_reported_and_next_complete_update_repairs(collection):
+    embedder = FakeEmbedder()
+    update_index(collection, [Chunk("old.md", 0, "old")], embedder, embedder_id="v1")
+
+    class FailDeleteOnce:
+        def __init__(self, wrapped):
+            self.wrapped = wrapped
+            self.failed = False
+
+        def __getattr__(self, name):
+            return getattr(self.wrapped, name)
+
+        def delete(self, **kwargs):
+            if not self.failed:
+                self.failed = True
+                raise RuntimeError("synthetic delete failure")
+            return self.wrapped.delete(**kwargs)
+
+    target = FailDeleteOnce(collection)
+    desired = [Chunk("new.md", 0, "new")]
+    with pytest.raises(IndexUpdateError, match="complete verified snapshot"):
+        update_index(target, desired, embedder, embedder_id="v1")
+    assert collection.count() == 2
+    assert update_index(target, desired, embedder, embedder_id="v1")["deleted"] == 1
+    assert collection.count() == 1
+
+
 def test_rejects_empty_or_failed_embeddings_without_deleting_old_index(collection):
     embedder = FakeEmbedder()
     original = [Chunk("README.md", 0, "docker compose")]
@@ -83,12 +112,29 @@ def test_rejects_empty_or_failed_embeddings_without_deleting_old_index(collectio
         update_index(collection, [], embedder, embedder_id="v1")
 
     class Broken:
+        dimensions = 2
+
         def embed(self, texts):
             return []
 
     with pytest.raises(ValueError, match="count"):
         update_index(
             collection, [Chunk("other.md", 0, "other")], Broken(), embedder_id="v1"
+        )
+    assert collection.count() == 1
+
+    class WrongDimension:
+        dimensions = 3
+
+        def embed(self, texts):
+            return [[1.0, 0.1] for _ in texts]
+
+    with pytest.raises(ValueError, match="inconsistent"):
+        update_index(
+            collection,
+            [Chunk("other.md", 0, "other")],
+            WrongDimension(),
+            embedder_id="v2",
         )
     assert collection.count() == 1
     assert (

@@ -17,14 +17,23 @@ class OllamaEmbedder:
         self,
         model: str,
         *,
+        dimensions: int,
         base_url: str = "http://127.0.0.1:11434",
         timeout: float = 30,
         attempts: int = 2,
         client: httpx.Client | None = None,
     ) -> None:
-        if not model.strip() or timeout <= 0 or not 1 <= attempts <= 3:
+        if (
+            not model.strip()
+            or timeout <= 0
+            or not 1 <= attempts <= 3
+            or isinstance(dimensions, bool)
+            or not isinstance(dimensions, int)
+            or dimensions < 1
+        ):
             raise ValueError("invalid embedding settings")
         self.model = model
+        self.dimensions = dimensions
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.attempts = attempts
@@ -38,7 +47,7 @@ class OllamaEmbedder:
         else:
             with httpx.Client(timeout=self.timeout, trust_env=False) as client:
                 vectors = [self._embed_one(client, text) for text in texts]
-        if len({len(v) for v in vectors}) != 1:
+        if any(len(v) != self.dimensions for v in vectors):
             raise EmbeddingUnavailableError("inconsistent embedding dimensions")
         return vectors
 
