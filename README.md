@@ -88,7 +88,9 @@ Crew из двух агентов, паттерн **sequential** (ADR 004):
 Индекс строится из README, ADR, CONTRIBUTING, docstrings и документации
 помощника. Файлы из deny-list (`.env*`, ключи, `secrets/`, `.git/`) и фрагменты,
 похожие на токены, не индексируются. Эмбеддинги — Ollama (`nomic-embed-text`),
-хранилище — ChromaDB (`ai/rag-index`, в Git не попадает). Подробности — ADR 003.
+хранилище — ChromaDB (`ai/rag-index`, в Git не попадает). При перестроении
+устаревшие чанки удаляются после успешной записи новых; запись и удаление не
+являются атомарной транзакцией. Подробности — ADR 003.
 
 ```bash
 ollama pull nomic-embed-text
@@ -135,6 +137,8 @@ uv run python -m ai rag "как устроен health-check"
 uv run ruff check .
 uv run pytest tests tests_course  # быстрые тесты и обязательные тесты курса
 uv run pytest tests_crew   # Crew и Tools настоящие, LLM фальшивая
+# При запущенном локальном бэкенде — отдельная интеграционная проверка:
+WORKTRACK_SCHEMA_BASE=http://127.0.0.1:8000/schema uv run pytest tests_integration
 ```
 
 CI (`.github/workflows/ci.yml`) запускает два отдельных шага на каждый Pull
