@@ -34,6 +34,7 @@ import json
 import os
 import subprocess
 import time
+import tomllib
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ai.config import AISettings
@@ -346,14 +347,16 @@ def _ruff_config_in(directory: Path) -> Path | None:
         if (directory / name).is_file():
             return directory / name
     pyproject = directory / "pyproject.toml"
-    try:
-        if pyproject.is_file() and "[tool.ruff" in pyproject.read_text(
-            encoding="utf-8", errors="replace"
-        ):
-            return pyproject
-    except OSError:
+    if not pyproject.is_file():
         return None
-    return None
+    try:
+        with pyproject.open("rb") as stream:
+            config = tomllib.load(stream)
+        tool = config.get("tool", {})
+        return pyproject if isinstance(tool, dict) and "ruff" in tool else None
+    except (OSError, tomllib.TOMLDecodeError):
+        # Do not silently hide a broken in-project pyproject from Ruff.
+        return pyproject
 
 
 def _ruff_config_args(target: Path, root: Path) -> list[str]:
@@ -446,6 +449,7 @@ def run_linter(path: str, s: AISettings, max_findings: int = 30) -> str:
         )
 
     findings = []
+    filtered_findings = 0
     resolved: dict[
         str, Path | None
     ] = {}  # файлов мало, находок много: resolve() — раз на файл
@@ -459,10 +463,9 @@ def run_linter(path: str, s: AISettings, max_findings: int = 30) -> str:
                 except (ValueError, OSError):
                     resolved[filename] = None
             rel_file = resolved[filename]
-            if rel_file is None:
-                continue  # файл вне корня (ссылка наружу) — не показываем
-            if is_denied(rel_file, deny):
-                continue  # --extend-exclude учитывает регистр, deny-list — нет
+            if rel_file is None or is_denied(rel_file, deny):
+                filtered_findings += 1
+                continue  # Не раскрывать путь или текст запрещённой диагностики.
         location = item.get("location") or {}
         findings.append(
             {
@@ -483,6 +486,8 @@ def run_linter(path: str, s: AISettings, max_findings: int = 30) -> str:
         by_rule[finding["rule"]] = by_rule.get(finding["rule"], 0) + 1
     return _ok(
         path=rel,
+        clean=result.returncode == 0 and not data,
+        filtered_findings=filtered_findings,
         total_findings=len(findings),
         returned=min(len(findings), max_findings),
         truncated=len(findings) > max_findings,
