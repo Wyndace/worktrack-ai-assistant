@@ -20,7 +20,6 @@ from litestar.status_codes import (
 from pydantic import BaseModel, Field, field_validator
 
 from ai.config import AISettings
-from ai.run_agent import run
 
 Runner = Callable[[str], tuple[str, Path]]
 MAX_BODY_SIZE = 64 * 1024
@@ -136,9 +135,13 @@ def validation_exception_handler(
 def create_app(
     *,
     settings: AISettings | None = None,
-    runner: Runner = run,
+    runner: Runner | None = None,
 ) -> Litestar:
     """Create a Litestar application with replaceable runtime dependencies."""
+
+    if runner is None:
+        # Imported lazily so fast tests never load CrewAI through the HTTP layer.
+        from ai.run_agent import run as runner
 
     resolved_settings = settings or AISettings()
     return Litestar(

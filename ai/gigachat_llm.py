@@ -25,6 +25,8 @@ class GigaChatCrewLLM(BaseLLM):
         scope: str,
         verify_ssl_certs: bool,
         temperature: float = 0.1,
+        timeout: int = 60,
+        max_retries: int = 2,
         client: Any | None = None,
     ) -> None:
         super().__init__(
@@ -38,6 +40,8 @@ class GigaChatCrewLLM(BaseLLM):
             scope=scope,
             verify_ssl_certs=verify_ssl_certs,
             temperature=temperature,
+            timeout=timeout,
+            max_retries=max_retries,
         )
 
     def call(

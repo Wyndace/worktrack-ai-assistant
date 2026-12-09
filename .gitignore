@@ -8,3 +8,7 @@ __pycache__/
 ai/traces/*.log
 ai/traces/*.jsonl
 !ai/traces/.gitkeep
+
+# RAG index is rebuilt locally and must not be committed.
+ai/rag-index/
+ai/reports/

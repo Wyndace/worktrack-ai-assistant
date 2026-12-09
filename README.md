@@ -57,12 +57,97 @@ OLLAMA_MODEL=qwen2.5-coder:7b
 OLLAMA_BASE_URL=http://localhost:11434
 ```
 
+## Агенты и оркестрация
+
+Crew из двух агентов, паттерн **sequential** (ADR 004):
+
+| Агент | Роль | Инструменты |
+|---|---|---|
+| Аналитик качества постановок | находит неполноту, неоднозначность и непроверяемые критерии | `assess_work_item`, `search_docs`, `read_file`, `search_codebase`, `run_linter` |
+| Ревьюер результата | проверяет, что каждое замечание подтверждено доказательством, и возвращает JSON по контракту | `read_file` |
+
+Итог валидируется моделью `CrewResult` (`verdict`, `score`, `summary`,
+`findings`, `recommendations`, `changed_files`, `sources`) — ADR 005.
+
+## Инструменты
+
+| Tool | Что делает | Ошибки |
+|---|---|---|
+| `assess_work_item` | проверка готовности постановки WorkTrack | возвращает JSON `status=error` |
+| `read_file` | чтение текстового файла бэкенда по пути от `AI_REPO_ROOT` | deny-list, выход за корень, бинарный файл, размер |
+| `search_codebase` | поиск подстроки по коду и документации | нет совпадений — пустой список |
+| `run_linter` | `ruff check` в бэкенде с таймаутом | нет ruff, таймаут |
+| `search_docs` | семантический поиск по документации (RAG, ChromaDB) | индекс недоступен |
+
+Бэкенд только читается. Изменения в него попадают исключительно Pull Request'ом
+человека; помощник не пишет в репозиторий бэкенда.
+
+## RAG
+
+Индекс строится из README, ADR, CONTRIBUTING, docstrings и документации
+помощника. Файлы из deny-list (`.env*`, ключи, `secrets/`, `.git/`) и фрагменты,
+похожие на токены, не индексируются. Эмбеддинги — Ollama (`nomic-embed-text`),
+хранилище — ChromaDB (`ai/rag-index`, в Git не попадает). Подробности — ADR 003.
+
+```bash
+ollama pull nomic-embed-text
+uv run python -m ai rag "как применяются миграции в бэкенде"
+```
+
+## Запуск сценариев
+
+```bash
+# проверка одной постановки одним агентом (практика 1)
+uv run python -m ai assess "Название: ... Описание: ... Критерии: ..."
+
+# полный Crew: аналитик + ревьюер, JSON по контракту
+uv run python -m ai crew
+
+# семантический поиск по документации бэкенда
+uv run python -m ai rag "как устроен health-check"
+```
+
+Ожидаемый результат `crew`: JSON с `verdict`, `score`, `summary`, списком
+`findings` и путём к трассе в `ai/traces/`. Код возврата 2 — контракт нарушен,
+результат помечен `blocked`.
+
+## Переменные окружения
+
+| Переменная | Назначение |
+|---|---|
+| `LLM_PROVIDER` | `gigachat` (облако) или `ollama` (локально) — переключение без правки кода |
+| `GIGACHAT_CREDENTIALS`, `GIGACHAT_MODEL`, `GIGACHAT_SCOPE` | облачный провайдер |
+| `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL` | локальный провайдер и эмбеддинги |
+| `AI_REPO_ROOT` | путь к репозиторию бэкенда WorkTrack |
+| `AI_LLM_MAX_RETRIES`, `AI_LLM_TIMEOUT_SECONDS` | повторы и таймаут вызова модели |
+| `AI_AGENT_MAX_ITER`, `AI_CREW_TIMEOUT_SECONDS` | границы выполнения Crew |
+| `AI_RAG_INDEX_PATH`, `AI_RAG_TOP_K` | индекс и размер выборки RAG |
+
+Если локальная модель недоступна, помощник после повторов завершается понятной
+ошибкой; переключение на облако — смена `LLM_PROVIDER`. Подробности —
+`docs/reliability.md`.
+
 ## Проверки
 
 ```bash
 uv run ruff check .
-uv run pytest
+uv run pytest tests        # быстрые тесты: без CrewAI, Ollama и сети
+uv run pytest tests_crew   # Crew и Tools настоящие, LLM фальшивая
 ```
+
+CI (`.github/workflows/ci.yml`) запускает два отдельных шага на каждый Pull
+Request: `tests/` и `tests_crew/`. Реальные вызовы моделей в CI запрещены.
 
 Трассы реальных запусков сохраняются в `ai/traces/*.jsonl`. В Git попадают
 только явно отобранные учебные трассы без секретов и персональных данных.
+
+## Документация
+
+- `docs/adr-001-agent-tool-design.md` — дизайн первого Tool и GigaChat.
+- `docs/adr-002-code-tools.md` — инструменты чтения кода и deny-list.
+- `docs/adr-003-rag.md` — RAG и векторное хранилище.
+- `docs/adr-004-crew.md` — два агента и sequential-оркестрация.
+- `docs/adr-005-result-contract.md` — контракт `CrewResult`.
+- `docs/adr-006-reliability.md` — повторы, таймауты, тесты без модели.
+- `docs/reliability.md` — фактические лимиты и поведение при сбоях.
+- `docs/tool-contract.md`, `docs/tools-spec-cycle2.md` — контракты инструментов.

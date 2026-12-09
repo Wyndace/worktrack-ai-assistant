@@ -1,0 +1,86 @@
+"""Tests for the RAG pipeline with an offline embedder (no Ollama, no network)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("chromadb")
+
+from ai.config import AISettings
+from ai.tools.rag_pipeline import (
+    DeterministicEmbedder,
+    build_index,
+    chunk_text,
+    collect_chunks,
+    contains_secret,
+    search_docs,
+)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> AISettings:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "adr-001.md").write_text(
+        "# ADR 001\n\nПриложение использует Litestar и Piccolo ORM, "
+        "миграции применяются через piccolo migrations.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text(
+        "# WorkTrack\n\nЗапуск через docker compose up --build.\n", encoding="utf-8"
+    )
+    (tmp_path / ".env").write_text("GIGACHAT_CREDENTIALS=secret-value\n")
+    (tmp_path / "deploy.key").write_text("-----BEGIN PRIVATE KEY-----\n")
+    return AISettings(_env_file=None, ai_repo_root=tmp_path, rag_top_k=3)
+
+
+def test_chunk_text_splits_with_overlap() -> None:
+    chunks = chunk_text("a" * 10, size=4, overlap=2)
+
+    assert chunks == ["aaaa", "aaa", "aaa", "aaa", "aa"]
+
+
+def test_chunk_text_skips_blank_documents() -> None:
+    assert chunk_text("   \n\n  ", size=100, overlap=0) == []
+
+
+def test_contains_secret_detects_tokens_and_keys() -> None:
+    assert contains_secret("token = supersecretvalue")
+    assert contains_secret("-----BEGIN RSA PRIVATE KEY-----")
+    assert not contains_secret("обычный текст документации")
+
+
+def test_collect_chunks_skips_deny_list_and_secrets(repo: AISettings) -> None:
+    chunks = collect_chunks(repo)
+
+    sources = {chunk["source"] for chunk in chunks}
+    assert sources == {"README.md", "docs/adr-001.md"}
+
+
+def test_build_index_and_search_return_sources(repo: AISettings) -> None:
+    collection = build_index(repo, embedder=DeterministicEmbedder(), client=None)
+
+    payload = json.loads(
+        search_docs(
+            "piccolo migrations",
+            repo,
+            embedder=DeterministicEmbedder(),
+            collection=collection,
+        )
+    )
+
+    assert payload["status"] == "ok"
+    assert payload["hits"]
+    assert any("adr-001" in hit["source"] for hit in payload["hits"])
+
+
+def test_build_index_uses_ephemeral_client_without_persisting(
+    repo: AISettings, tmp_path: Path
+) -> None:
+    import chromadb
+
+    client = chromadb.EphemeralClient()
+    collection = build_index(repo, embedder=DeterministicEmbedder(), client=client)
+
+    assert collection.count() >= 2
+    assert not (tmp_path / "ai/rag-index").exists()

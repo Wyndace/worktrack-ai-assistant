@@ -6,8 +6,10 @@ on:
     branches: [main]
 
 jobs:
-  checks:
+  fast-tests:
+    name: tests (no LLM)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v7
@@ -16,5 +18,19 @@ jobs:
           enable-cache: true
       - run: uv sync --all-groups --frozen
       - run: uv run ruff check .
-      - run: uv run pytest
+      - name: tests/
+        run: uv run pytest tests -q --cov=ai --cov-report=term
 
+  crew-tests:
+    name: tests_crew (fake LLM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --all-groups --frozen
+      - name: tests_crew/
+        run: uv run pytest tests_crew -q

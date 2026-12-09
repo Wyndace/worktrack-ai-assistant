@@ -6,8 +6,6 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from crewai.tools import tool
-
 ALLOWED_PRIORITIES = {"low", "medium", "high", "critical"}
 AMBIGUOUS_PHRASES = (
     "нормально",
@@ -258,7 +256,6 @@ def assess_work_item_payload(work_item_json: str) -> str:
     )
 
 
-@tool("assess_work_item")
 def assess_work_item(work_item_json: str) -> str:
     """Проверяет готовность задачи WorkTrack к передаче исполнителю.
 

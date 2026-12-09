@@ -7,7 +7,7 @@ from crewai import Agent, Crew, Process, Task
 from langchain_core.messages import AIMessage
 
 from ai.gigachat_llm import GigaChatCrewLLM
-from ai.tools import assess_work_item
+from ai.tools.crew_tools import assess_work_item
 
 
 class ScriptedGigaChat:
