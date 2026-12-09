@@ -1,6 +1,7 @@
 """Exercise the actual sequential Crew and tool with a scripted, offline LLM."""
 
 import json
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ from langchain_core.messages import AIMessage
 
 from ai.config import AISettings
 from ai.contract import parse_crew_result
+from ai.crew_process import _crew_worker, execute_crew_process
 from ai.gigachat_llm import GigaChatCrewLLM
 from ai.run_crew import build_crew
 from ai.tools.crew_tools import assess_work_item
@@ -52,6 +54,35 @@ class ScriptedClient:
     def invoke(self, messages: list[Any], **kwargs: Any) -> AIMessage:
         self.messages.append(messages)
         return self.answers.pop(0)
+
+
+def scripted_crew_worker(
+    connection: Connection, request: str, settings: AISettings, trace_dir: str
+) -> None:
+    """Use the production worker and real Crew, substituting only the LLM."""
+    import ai.run_crew as run_crew_module
+
+    original_build = run_crew_module.build_crew
+    client = ScriptedClient()
+    llm = GigaChatCrewLLM(
+        credentials="not-used",
+        model="GigaChat-2-Pro",
+        scope="GIGACHAT_API_PERS",
+        verify_ssl_certs=True,
+        client=client,
+    )
+    run_crew_module.build_crew = lambda req, config: original_build(
+        req, config, llm=llm, tools=[assess_work_item]
+    )
+    _crew_worker(connection, request, settings, trace_dir)
+
+
+def test_two_actual_agents_run_in_production_worker_with_scripted_llm() -> None:
+    settings = AISettings(_env_file=None, crew_timeout_seconds=45)
+    raw = execute_crew_process("Проверь задачу", settings, worker=scripted_crew_worker)
+    result = parse_crew_result(raw)
+    assert result.verdict == "needs_rework"
+    assert result.score == 20
 
 
 def test_two_actual_agents_share_context_and_use_actual_tool(
