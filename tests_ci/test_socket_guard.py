@@ -25,4 +25,4 @@ def test_subprocess_uses_separate_network_namespace():
         text=True,
     ).strip()
     assert child_namespace == os.readlink("/proc/self/ns/net")
-    assert child_namespace != os.readlink("/proc/1/ns/net")
+    assert child_namespace != os.environ["PARENT_NETNS"]
