@@ -75,6 +75,41 @@ def test_build_index_and_search_return_sources(repo: AISettings) -> None:
     assert any("adr-001" in hit["source"] for hit in payload["hits"])
 
 
+def test_rebuild_removes_deleted_and_newly_denied_documents(
+    repo: AISettings,
+) -> None:
+    import chromadb
+
+    client = chromadb.EphemeralClient()
+    embedder = DeterministicEmbedder()
+    collection = build_index(repo, embedder=embedder, client=client)
+    assert collection.count() >= 2
+    (repo.ai_repo_root / "README.md").unlink()
+    (repo.ai_repo_root / "docs" / "adr-001.md").write_text(
+        "-----BEGIN PRIVATE KEY-----", encoding="utf-8"
+    )
+
+    rebuilt = build_index(repo, embedder=embedder, client=client)
+    assert rebuilt.count() == 0
+
+
+def test_failed_embedding_does_not_remove_existing_rows(repo: AISettings) -> None:
+    import chromadb
+
+    client = chromadb.EphemeralClient()
+    collection = build_index(repo, embedder=DeterministicEmbedder(), client=client)
+    before = set(collection.get(include=[])["ids"])
+    (repo.ai_repo_root / "README.md").unlink()
+
+    class BrokenEmbedder:
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            raise RuntimeError("synthetic failure")
+
+    with pytest.raises(RuntimeError, match="synthetic failure"):
+        build_index(repo, embedder=BrokenEmbedder(), client=client)
+    assert set(collection.get(include=[])["ids"]) == before
+
+
 def test_build_index_uses_ephemeral_client_without_persisting(
     repo: AISettings, tmp_path: Path
 ) -> None:

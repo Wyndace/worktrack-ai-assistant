@@ -178,16 +178,19 @@ def build_index(
     )
 
     chunks = collect_chunks(settings, root=root)
-    if not chunks:
-        return collection
-    collection.upsert(
-        ids=[chunk["id"] for chunk in chunks],
-        documents=[chunk["text"] for chunk in chunks],
-        embeddings=embedder.embed([chunk["text"] for chunk in chunks]),
-        metadatas=[
-            {"source": chunk["source"], "chunk": chunk["chunk"]} for chunk in chunks
-        ],
-    )
+    ids = [chunk["id"] for chunk in chunks]
+    if chunks:
+        collection.upsert(
+            ids=ids,
+            documents=[chunk["text"] for chunk in chunks],
+            embeddings=embedder.embed([chunk["text"] for chunk in chunks]),
+            metadatas=[
+                {"source": chunk["source"], "chunk": chunk["chunk"]} for chunk in chunks
+            ],
+        )
+    stale_ids = sorted(set(collection.get(include=[])["ids"]) - set(ids))
+    if stale_ids:
+        collection.delete(ids=stale_ids)
     return collection
 
 
