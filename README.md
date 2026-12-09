@@ -123,6 +123,7 @@ uv run python -m ai rag "как устроен health-check"
 | `GIGACHAT_CREDENTIALS`, `GIGACHAT_MODEL`, `GIGACHAT_SCOPE` | облачный провайдер |
 | `OLLAMA_MODEL`, `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL` | локальный провайдер и эмбеддинги |
 | `AI_REPO_ROOT` | путь к репозиторию бэкенда WorkTrack |
+| `AI_ASSISTANT_ROOT` | корень помощника для индексирования его `README.md` и `docs/` (по умолчанию текущий установленный репозиторий) |
 | `AI_BACKEND_URL` | базовый адрес схемы: для Litestar WorkTrack `http://127.0.0.1:8000/schema`, для учебного стенда — `http://127.0.0.1:8000`; Tool добавляет `/openapi.json` |
 | `AI_LLM_MAX_RETRIES`, `AI_LLM_TIMEOUT_SECONDS` | повторы и таймаут вызова модели |
 | `AI_AGENT_MAX_ITER`, `AI_CREW_TIMEOUT_SECONDS` | границы выполнения Crew |

@@ -124,11 +124,25 @@ def collect_chunks(
     if not base.is_dir():
         raise FileNotFoundError(f"AI_REPO_ROOT {base} недоступен")
 
+    assistant_root = settings.ai_assistant_root.expanduser().resolve()
+    sources = [
+        (path, path.relative_to(base).as_posix()) for path in iter_repo_files(base)
+    ]
+    assistant_readme = assistant_root / "README.md"
+    if assistant_readme.is_file() and not assistant_readme.is_symlink():
+        sources.append((assistant_readme, "assistant/README.md"))
+    assistant_docs = assistant_root / "docs"
+    if assistant_docs.is_dir() and not assistant_docs.is_symlink():
+        sources.extend(
+            (path, f"assistant/docs/{path.relative_to(assistant_docs).as_posix()}")
+            for path in iter_repo_files(assistant_docs)
+            if path.suffix == ".md"
+        )
+
     chunks: list[dict[str, Any]] = []
-    for path in iter_repo_files(base):
+    for path, relative in sources:
         if not path.is_file():
             continue
-        relative = path.relative_to(base).as_posix()
         if is_denied(relative) or path.suffix not in TEXT_SUFFIXES:
             continue
         if path.stat().st_size > settings.tool_max_file_bytes:

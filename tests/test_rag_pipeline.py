@@ -31,7 +31,12 @@ def repo(tmp_path: Path) -> AISettings:
     )
     (tmp_path / ".env").write_text("GIGACHAT_CREDENTIALS=secret-value\n")
     (tmp_path / "deploy.key").write_text("-----BEGIN PRIVATE KEY-----\n")
-    return AISettings(_env_file=None, ai_repo_root=tmp_path, rag_top_k=3)
+    return AISettings(
+        _env_file=None,
+        ai_repo_root=tmp_path,
+        ai_assistant_root=tmp_path / "absent-assistant",
+        rag_top_k=3,
+    )
 
 
 def test_chunk_text_splits_with_overlap() -> None:
@@ -49,6 +54,23 @@ def test_contains_secret_detects_tokens_and_keys() -> None:
     assert contains_secret("token = supersecretvalue")
     assert contains_secret("-----BEGIN RSA PRIVATE KEY-----")
     assert not contains_secret("обычный текст документации")
+
+
+def test_collect_chunks_includes_assistant_docs_with_separate_sources(
+    tmp_path: Path,
+) -> None:
+    backend = tmp_path / "backend"
+    assistant = tmp_path / "assistant"
+    backend.mkdir()
+    (backend / "README.md").write_text("Backend documentation", encoding="utf-8")
+    (assistant / "docs").mkdir(parents=True)
+    (assistant / "README.md").write_text("Assistant documentation", encoding="utf-8")
+    (assistant / "docs" / "adr.md").write_text("Assistant decision", encoding="utf-8")
+    (assistant / "docs" / ".env.md").write_text("excluded", encoding="utf-8")
+    s = AISettings(_env_file=None, ai_repo_root=backend, ai_assistant_root=assistant)
+
+    sources = {chunk["source"] for chunk in collect_chunks(s)}
+    assert sources == {"README.md", "assistant/README.md", "assistant/docs/adr.md"}
 
 
 def test_collect_chunks_skips_environment_and_symlinks(repo: AISettings) -> None:
